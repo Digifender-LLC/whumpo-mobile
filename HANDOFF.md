@@ -61,7 +61,7 @@ cd <repo root>
 df -h /System/Volumes/Data
 npm ci
 source scripts/native-env.sh
-python3 -m venv .venv
+"/opt/homebrew/opt/python@3.15/bin/python3.15" -m venv .venv
 .venv/bin/pip install -r requirements-dev.txt
 npm test
 npm run lint
@@ -185,7 +185,7 @@ npm run typecheck
 npx expo-doctor
 .venv/bin/python scripts/contrast.py
 .venv/bin/python scripts/check_font_metadata.py
-python3 scripts/verify_snapshots.py
+.venv/bin/python scripts/verify_snapshots.py
 # Needs installed native Android client + Metro/private emulator; clears ONLY this app's data:
 .venv/bin/python scripts/verify_flow.py
 .venv/bin/python scripts/verify_keyboard_android.py

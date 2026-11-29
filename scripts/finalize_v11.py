@@ -2,6 +2,7 @@
 from device import *
 from PIL import Image
 import hashlib,json,shutil
+import sys
 os.chdir(ROOT)
 def sha(p):return hashlib.sha256(Path(p).read_bytes()).hexdigest()
 flow=json.loads(Path('artifacts/flow-verification.json').read_text())
@@ -33,4 +34,4 @@ for platform in ['android','ios']:
   large=f.name.startswith(('06','07','A-','K-07','K-08'));frames[str(f.relative_to(ROOT))]={'sha256':sha(f),'dimensions':im.size,'native_package':APP_ID,'font_scale':(2 if platform=='android' else 2.143) if large else 1,'native_crop':crop}
 source={str(f):sha(f) for f in [Path('App.tsx'),Path('app.json'),Path('package.json'),Path('package-lock.json'),*sorted(Path('src').glob('*.tsx')),*sorted(Path('src').glob('*.ts')),*sorted(Path('assets/fonts').glob('*.ttf'))]}
 r={'verification':{'full_android_flow_passed':flow['passed'],'android_flow_status':flow.get('status','passed'),'continuation_passed':continuation.get('passed')},'version':'1.5.0','native_only':True,'expo_go_used':False,'android_installed_apk_sha256':digest,'ios_installed_binary_matches_build':True,'ios_app_zip_sha256':sha('artifacts/ios/Whumpo-simulator-debug.app.zip'),'private_ports':[5619,5620,5621,8619],'ios_disposable_device':uuid,'frames':frames,'source_hashes':source,'runtime':'Rebuilt native development clients with final local Metro JavaScript. Not standalone release binaries.'}
-Path('artifacts/v11-native-provenance.json').write_text(json.dumps(r,indent=2));subprocess.run(['python3','scripts/verify_snapshots.py'],check=True);print('PASS',len(frames),'native frames, installed binaries, source and immutable snapshots',flush=True)
+Path('artifacts/v11-native-provenance.json').write_text(json.dumps(r,indent=2));subprocess.run([sys.executable,'scripts/verify_snapshots.py'],check=True);print('PASS',len(frames),'native frames, installed binaries, source and immutable snapshots',flush=True)
