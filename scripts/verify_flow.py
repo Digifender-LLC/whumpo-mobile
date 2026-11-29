@@ -2,15 +2,19 @@
 from nav_ui import *
 import json
 os.chdir(ROOT);log=[]
+ARTIFACTS=ROOT/'artifacts';ARTIFACTS.mkdir(exist_ok=True)
 SETTLE_SECONDS=30
 def settled(ready,what):
  """Poll fresh UIAutomator trees until the observed UI state is reached; a timeout is still a failure."""
- deadline=time.time()+SETTLE_SECONDS
+ deadline=time.monotonic()+SETTLE_SECONDS
  while True:
-  ns=nodes();problem=ready(ns)
+  try:ns=nodes(deadline)
+  except TimeoutError as e:raise AssertionError(what+': '+str(e))
+  if time.monotonic()>deadline:raise AssertionError(what+': hierarchy arrived after the deadline')
+  problem=ready(ns)
   if problem is None:return ns
-  if time.time()>=deadline:
-   Path('artifacts/v11-flow-failure-tree.json').write_text(json.dumps([dict(n.attrib) for n in ns],indent=2));shot('artifacts/v11-flow-failure.png');raise AssertionError(what+': '+problem)
+  if time.monotonic()>=deadline:
+   (ARTIFACTS/'v11-flow-failure-tree.json').write_text(json.dumps([dict(n.attrib) for n in ns],indent=2));shot(ARTIFACTS/'v11-flow-failure.png');raise AssertionError(what+': '+problem)
 def check(*expected,absent=()):
  def ready(ns):
   values=[v for n in ns for v in [n.get('text',''),n.get('content-desc','')]]
@@ -29,7 +33,7 @@ def switch_state(label,checked):
  settled(ready,'Switch state not reached')
 def tap_switch(label):
  click(label,True);switch_state(label,'true');log.append(label+' On semantics')
-Path('artifacts/flow-verification.json').unlink(missing_ok=True)
+(ARTIFACTS/'flow-verification.json').unlink(missing_ok=True)
 adb('shell','pm','clear',APP_ID);adb('shell','settings','put','system','font_scale','1.0');launch('today',restart=True)
 from verify_keyboard_android import endpoint
 endpoint(False);log.append('Closed keyboard endpoint: Today/greeting/rear/tabs restored')
@@ -81,4 +85,4 @@ open_scene('privacy');click('Export my data',True);click('Request export',True);
 open_scene('about');check('Preview build','Version 1.5.0','Lucide','Inter');click('Preview states',True);click('Show review error',True);check('Reviews are unavailable');click('Try again',True);time.sleep(.6);check('2 decisions need you');root_tab()
 adb('shell','settings','put','global','animator_duration_scale','0');adb('shell','settings','put','global','transition_animation_scale','0');click('More',True);check('Reviews, 2 approvals');click('Today',True);check('Needs your approval');adb('shell','settings','put','global','animator_duration_scale','1');adb('shell','settings','put','global','transition_animation_scale','1')
 adb('shell','settings','put','system','font_scale','2.0');time.sleep(1);launch('today',restart=True);check('Review 2 decisions');click('More',True);scroll_to('Help');check('Help');adb('shell','settings','put','system','font_scale','1.0');time.sleep(1)
-Path('artifacts/flow-verification.json').write_text(json.dumps({'passed':True,'checks':log},indent=2));print('PASS',len(log),'checks',flush=True)
+(ARTIFACTS/'flow-verification.json').write_text(json.dumps({'passed':True,'checks':log},indent=2));print('PASS',len(log),'checks',flush=True)
