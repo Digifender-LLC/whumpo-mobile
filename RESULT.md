@@ -128,7 +128,7 @@ npx expo-doctor
 .venv/bin/python scripts/verify_keyboard_android.py
 .venv/bin/python scripts/verify_keyboard_raster.py
 .venv/bin/python scripts/keyboard_contacts.py PLATFORM VIDEO
-python3 scripts/verify_snapshots.py
+.venv/bin/python scripts/verify_snapshots.py
 ```
 
 The Android Gradle assembly succeeded; Expo CLI’s post-build install lost the private emulator alias. Explicit reconnect/install of the produced APK succeeded. iOS compiled successfully with 0 errors and 2 build-phase warnings. SDK 58’s no-bundler CLI prints its default 8081 URL; no server was opened there. Native launch helpers connect only to Metro 8619. Android frames use the required emulator-console screenshot helper; only its 30 px physical letterbox is removed. Comparisons/crops do not repaint app content.
