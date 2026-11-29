@@ -176,7 +176,7 @@ Key tokens: canvas `#000000`; surfaces `#303030`/`#212121`; selected `#2A2A2A` w
 
 ## Checks and evidence
 
-Expected current JS checks: **42 tests / 7 suites**, lint and typecheck clean, Expo Doctor **20/20**. **The final full Android verify_flow.py is blocked at UIAutomator idle after the first approval/return to Today.** The separate continuation checks remaining paths; it is not a full-run pass. iOS native tests and the Android keyboard checks are listed in RESULT.md. Native checks and any exception are recorded in `RESULT.md`; do not treat an old log whose filename says “final” as proof. Use the explicitly listed final successful summaries/logs there.
+Expected current JS checks: **53 tests / 11 suites**, lint and typecheck clean, Expo Doctor **20/20**. The full Android `verify_flow.py` passed on this revision (133 checks, `flow-verification.json` `passed: true`, log `artifacts/v11-flow-rerun2.log`) after `device.py` learned to handle the cold-boot System UI ANR dialog that blocked app readiness (evidence `artifacts/v11-systemui-anr.txt`; see RESULT.md); older logs are historical. The continuation script is separate evidence only. iOS native tests and the Android keyboard checks are listed in RESULT.md. Native checks and any exception are recorded in `RESULT.md`; do not treat an old log whose filename says “final” as proof. Use the explicitly listed final successful summaries/logs there.
 
 ```sh
 npm test
@@ -294,7 +294,7 @@ Old `compare/v*-pass*/` iterations and superseded logs/videos are not runtime de
 
 ## Known gaps and deliberately unfinished ideas
 
-- **Android full E2E is blocked:** UIAutomator cannot idle after returning from grouped Reviews to Today with one decision left. Pixels are static and copy/counts look correct. Ref guards did not fix the full reproduction. `flow-verification.json` is explicitly failed; `v11-flow-continuation.json` records the remaining paths after entering Reviews via its visible header target. Reproduce with verify_flow.py before further work, investigate native accessibility/layout events, and manually check TalkBack. Keep device.py’s fresh-tree guard: a failed dump must not reuse stale XML or be relabeled passing. Do not call the full Android suite passing based on old 127-check logs.
+- **Android full E2E (issue #73):** a cold-boot “System UI isn't responding” dialog (reproduced) stole focus before the first approval; `device.py` `settle_system_ui()` records it and presses *Wait* only after a fresh, confirmed dump verifies the focused dialog is System UI's. The reported post-approval `could not get idle state` was **not reproduced** and its cause is undetermined (no link to the startup ANR is claimed). Full flow passed on the final revision: `passed: true`, 133 checks (`artifacts/v11-flow-rerun2.log`). `fresh_tree()` keeps stale XML out and `UiAutomatorIdleError` fails fast. Re-verify after any change; start from an emulator with no soft keyboard showing; historical logs are not evidence.
 
 - **Hardware Shift+Enter on an otherwise single-line input:** RN’s portable key event does not expose modifier flags. Single-line Return, multiline editing/scrolling and the accessible Insert a new line action work. A platform modifier-key adapter was not added.
 - Development clients require local Metro on cold launch. A standalone release build, App Store/device signing, backend/authentication, real publication/payments/notifications, physical file/photo attachment and external support delivery are not implemented.

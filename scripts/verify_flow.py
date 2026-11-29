@@ -2,19 +2,33 @@
 from nav_ui import *
 import json
 os.chdir(ROOT);log=[]
+SETTLE_SECONDS=30
+def settled(ready,what):
+ """Poll fresh UIAutomator trees until the observed UI state is reached; a timeout is still a failure."""
+ deadline=time.time()+SETTLE_SECONDS
+ while True:
+  ns=nodes();problem=ready(ns)
+  if problem is None:return ns
+  if time.time()>=deadline:
+   Path('artifacts/v11-flow-failure-tree.json').write_text(json.dumps([dict(n.attrib) for n in ns],indent=2));shot('artifacts/v11-flow-failure.png');raise AssertionError(what+': '+problem)
 def check(*expected,absent=()):
- ns=nodes();values=[v for n in ns for v in [n.get('text',''),n.get('content-desc','')]]
- for text in expected:
-  
-  if not any(text in v for v in values):
-   Path('artifacts/v11-flow-failure-tree.json').write_text(json.dumps([dict(n.attrib) for n in ns],indent=2));shot('artifacts/v11-flow-failure.png');raise AssertionError('Missing '+text)
-  log.append('Found '+text)
- for text in absent:
-  assert not any(text in v for v in values),'Unexpected '+text
-  log.append('Absent '+text)
+ def ready(ns):
+  values=[v for n in ns for v in [n.get('text',''),n.get('content-desc','')]]
+  for text in expected:
+   if not any(text in v for v in values):return 'Missing '+text
+  for text in absent:
+   if any(text in v for v in values):return 'Unexpected '+text
+ settled(ready,'State not reached')
+ log.extend('Found '+t for t in expected);log.extend('Absent '+t for t in absent)
  print('PASS state:',', '.join(expected),flush=True)
+def switch_state(label,checked):
+ def ready(ns):
+  n=next((n for n in ns if label in [n.get('text',''),n.get('content-desc','')]),None)
+  if n is None:return 'Missing '+label
+  if n.get('checked')!=checked:return label+' checked='+str(n.get('checked'))+', expected '+checked
+ settled(ready,'Switch state not reached')
 def tap_switch(label):
- click(label,True);n=find(label,True);assert n is not None and n.get('checked')=='true',label+' must be On';log.append(label+' On semantics')
+ click(label,True);switch_state(label,'true');log.append(label+' On semantics')
 Path('artifacts/flow-verification.json').unlink(missing_ok=True)
 adb('shell','pm','clear',APP_ID);adb('shell','settings','put','system','font_scale','1.0');launch('today',restart=True)
 from verify_keyboard_android import endpoint
@@ -38,10 +52,10 @@ assert not any(t in visible_text for t in ['Organization','Partner history','Pin
 assert not any(n.get('content-desc')=='Close history' and n.get('class')=='android.widget.ImageButton' for n in ns)
 log.append('History has no visual labels/X; screen-reader groups remain')
 click('Switch organization, Studio North',True);check('Studio North, active','Field & Form');click('Field & Form',True);check('Field notes website',absent=['Website launch'])
-click('Switch organization, Field & Form',True);click('Studio North',True)
+click('Switch organization, Field & Form',True);click('Studio North',True);check('Website launch','Weekly approvals')
 adb('shell','input','swipe','850','1100','150','1100','450');time.sleep(.4);check('Review 2 decisions',absent=['Weekly approvals']);log.append('Swipe left closed history')
-click('Open Partner history',True);back();check('Review 2 decisions',absent=['Weekly approvals']);log.append('Android back closed history')
-click('Open Partner history',True);tap(1030,1500);check('Review 2 decisions',absent=['Weekly approvals']);log.append('Tap outside closed history')
+click('Open Partner history',True);check('Weekly approvals');back();check('Review 2 decisions',absent=['Weekly approvals']);log.append('Android back closed history')
+click('Open Partner history',True);check('Weekly approvals');tap(1030,1500);check('Review 2 decisions',absent=['Weekly approvals']);log.append('Tap outside closed history')
 click('Open Partner history',True);click('Search Studio North conversations',True);click('Search organization conversations',True);adb('shell','input','text','no-match-987');check('No conversations found');back();click('Clear search',True);check('Website launch');back()
 root_tab('Partner');click('New conversation',True);check('Start something useful.','Review my website draft','Help plan the week','Summarize waiting approvals')
 click('Review my website draft',True)
@@ -52,14 +66,14 @@ click('Open Partner history',True);click('Switch organization, Studio North',Tru
 root_tab();click('Reviews, 2 approvals',True);check('2 decisions need you','Website introduction','Service descriptions');click('Website introduction',True);check('Current text','Proposed change','Sample check')
 click('Request changes',True);check('Request changes?','Request changes',absent=['Back','Approve change']);click('Request changes',True);check('Changes requested');click('Approve change',True);shot('screenshots/android/P-09-approval-sheet.png');check('Approve this change?','It will be recorded. Publishing is a separate step.');click('Approve',True);check('Approved, awaiting publish step',absent=['Approve change']);shot('screenshots/android/L2-33-approved-detail.png')
 back();shot('screenshots/android/P-03-reviews-grouped.png');check('1 decision needs you','Needs your decision','Approved','Approved, awaiting publish step');back();check('Review service descriptions','Review 1 decision','Reviews, 1 approval');shot('screenshots/android/L2-34-today-one-approval.png');shot('screenshots/android/P-04-today-after-one-approval.png')
-click('Review 1 decision',True);click('Service descriptions',True);click('Approve change',True);click('Approve',True);back();shot('screenshots/android/P-06-reviews-empty.png');check('Nothing needs you right now','Approved');back();check('Nothing needs you right now','View Activity',absent=['Needs your approval']);shot('screenshots/android/P-05-today-resolved.png')
+click('Review 1 decision',True);click('Service descriptions',True);click('Approve change',True);click('Approve',True);check('Approved, awaiting publish step',absent=['Approve change']);back();shot('screenshots/android/P-06-reviews-empty.png');check('Nothing needs you right now','Approved');back();check('Nothing needs you right now','View Activity',absent=['Needs your approval']);shot('screenshots/android/P-05-today-resolved.png')
 open_scene('about');scroll_to('Reset sample data');click('Reset sample data',True);click('Restore sample data',True);root_tab();check('Review 2 decisions','Needs your approval')
 open_scene('pinned-tab');click('Reviews',True);check('Tab preview: Today, Partner, Reviews, More');root_tab('More');check('Work',absent=['Reviews, 2 approvals']);settings();click('Reset navigation',True);root_tab('More');check('Reviews, 2 approvals',absent=['Projects','Billing','Search destinations','Options for'])
 open_scene('website');check('Draft, not published','Review changes','Publish-ready checklist',absent=['Publish website']);click('Review changes',True);check('Two changes, one draft.');back();click('Publish-ready checklist',True);check('Approvals still required','Sample check','Not connected')
 open_scene('activity');click('Website',True);check('Sample layout check passed',absent=['Website changes need review'])
 open_scene('members');check('Owner','Admin','Member','Alex Morgan')
 open_scene('account');click('Sign out',True);click('Confirm sign out',True);check('Signed out');click('Return to preview',True);check('Signed in');click('Sign-in methods',True);check('Passkey','alex@studionorth.example')
-open_scene('reminders');click('Approval reminders',True);n=find('Approval reminders',True);assert n is not None and n.get('checked')=='false';log.append('Reminder preference changed without dismissing approvals');click('Quiet hours',True);check('10:00 PM','8:00 AM')
+open_scene('reminders');click('Approval reminders',True);switch_state('Approval reminders','false');log.append('Reminder preference changed without dismissing approvals');click('Quiet hours',True);check('10:00 PM','8:00 AM')
 settings();click('Help',True);check('Common questions');back();check('Settings');log.append('Restored Settings Help header opens Help and back returns')
 open_scene('help');click('Does approval publish my website?',True);check('Publishing is a separate step');click('Contact support',True);check('Nothing is sent to support','Support request draft');click('Support request draft',True);adb('shell','input','text','Help%swith%sa%sdraft');click('Save support draft in Partner',True);check('Draft · not sent','Support request');shot('screenshots/android/L2-35-support-draft.png')
 open_scene('appearance');tap_switch('Reduce motion');click('Reduce motion',True)
