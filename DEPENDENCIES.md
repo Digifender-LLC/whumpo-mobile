@@ -2,6 +2,20 @@
 
 Audited and installed on 2026-11-21. Existing Xcode selections, Android components, mise installations and global npm packages were preserved. Nothing in the Whumpo, FounderAI, Shortform or Compose projects was changed. New command-line npm tools and Ruby gems use `~/.local/share/whumpo-expo-tools/`; Ruby and JDK 17 are retained as side-by-side Homebrew installations, selected explicitly by this project. `scripts/native-env.sh` selects them only for the shell that sources it. No shell profile was edited. Homebrew temporarily exposed the newly installed Ruby command; its new global links were removed after verification, restoring `/usr/bin/ruby` 2.6.10. The isolated project environment still selects Ruby3.4.12 and CocoaPods correctly. Homebrew added Python 3.15.2 as a support dependency; its new global command links were removed afterward, restoring the original `/usr/bin/python3` 3.9.6 while retaining the installed version for dependencies. Watchman version/socket probes still succeed.
 
+## Screenshot helper Python and Pillow
+
+Pillow is pinned to 13.0.0 in `requirements-dev.txt`. [Pillow's 13.0.0 package metadata](https://pypi.org/project/pillow/13.0.0/) declares Python >=3.11, and its [supported-version table](https://pillow.readthedocs.io/en/13.0.0/installation/python-support.html) includes Python 3.15. The system `/usr/bin/python3` is Python 3.9.6 and cannot install this pin. Create the project venv with the explicitly installed Homebrew Python 3.15.2, without changing the system default:
+
+```sh
+"/opt/homebrew/opt/python@3.15/bin/python3.15" --version
+# Python 3.15.2
+"/opt/homebrew/opt/python@3.15/bin/python3.15" -m venv .venv
+.venv/bin/python -m pip install -r requirements-dev.txt
+.venv/bin/python -c "from PIL import Image; import io; image = Image.new('RGB', (2, 2), 'navy'); output = io.BytesIO(); image.save(output, format='PNG'); output.seek(0); assert Image.open(output).getpixel((0, 0)) == (0, 0, 128); print('Pillow', Image.__version__, 'device-free PNG round trip passed')"
+```
+
+Use `.venv/bin/python` for Python helpers and checks, including `scripts/verify_snapshots.py`; do not invoke the system-default `python3` for setup or project verification. Python 3.15.2 is a machine-specific prerequisite, installed side by side at `/opt/homebrew/opt/python@3.15/bin/python3.15`; it is not added to shell startup files or selected globally.
+
 ## Versions and installation size
 
 Sizes are allocated on-disk measurements, rounded to MiB. The complete path-level measurements, including Homebrew support libraries, are in `artifacts/v7-installed-sizes.json`. “Existing” means no replacement/install was needed.
