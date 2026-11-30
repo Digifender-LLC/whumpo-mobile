@@ -37,7 +37,7 @@ Work only in `<repo root>`. Do not write into FounderAI, Whumpo, Shortform, the 
 | Android console / transport | **5620 / 5621**, serial **localhost:5621** |
 | Other emulator ports | Do not touch 5586, 5587, 5600–5603 or other devices |
 | Metro | **8619**, not 8081 |
-| Isolated qualification run | Optional: `WHUMPO_ADB_PORT`, `WHUMPO_EMULATOR_CONSOLE_PORT`, `WHUMPO_EMULATOR_TRANSPORT_PORT`, `WHUMPO_METRO_PORT`, `WHUMPO_EVIDENCE_ROOT` and the required `WHUMPO_EMULATOR_PID` and `WHUMPO_ADB_PID` (emulator and private `adb -L tcp:<port>` server started for that run) (`device.py` `verify_endpoint()` refuses device access otherwise, including any other listener on the private adb port). Evidence paths are confined to the sandbox (`device.confine()`, symlinks resolved; the checkout-writing `capture_android*.py`/`capture_polish_android.py` refuse isolated mode), and `verify_flow_continuation.py` proves endpoint ownership before touching any report. Defaults above are unchanged. |
+| Isolated qualification run | Optional: `WHUMPO_ADB_PORT`, `WHUMPO_EMULATOR_CONSOLE_PORT`, `WHUMPO_EMULATOR_TRANSPORT_PORT`, `WHUMPO_METRO_PORT`, `WHUMPO_EVIDENCE_ROOT` and the required `WHUMPO_EMULATOR_PID` and `WHUMPO_ADB_PID` (emulator and private `adb -L tcp:<port>` server started for that run) (`device.py` `verify_endpoint()` refuses device access otherwise, including any other listener on the private adb port). The full, continuation and keyboard harnesses confine evidence to the sandbox and publish files atomically. Checkout-writing legacy commands refuse isolated mode. The launcher owns Metro and verifies its listening PID before starting the flow. Defaults above are unchanged. |
 | AVD | Existing `whumpo-client-api36-arm64-local-20261111`, headless/read-only/no snapshots |
 | iOS | Create your own disposable named simulator, record its new UUID, delete it at the end |
 
@@ -177,7 +177,7 @@ Key tokens: canvas `#000000`; surfaces `#303030`/`#212121`; selected `#2A2A2A` w
 
 ## Checks and evidence
 
-Expected current JS checks: **53 tests / 11 suites**, lint and typecheck clean, Expo Doctor **20/20**. The full Android `verify_flow.py` passed on an earlier script revision (133 checks, `flow-verification.json` `passed: true`, log `artifacts/v11-flow-rerun3.log`; the exact final scripts' isolated-emulator qualification (hashes, check count, settings) is recorded only in RESULT.md (final scripts: 133 checks, exit 0, second private emulator, Python 3.13 + Pillow 13.0.0 per PR #76; raw evidence outside Git), "Null-focus ANR repair and private-emulator qualification") after `device.py` learned to handle the cold-boot System UI ANR dialog that blocked app readiness (evidence `artifacts/v11-systemui-anr.txt`; see RESULT.md); older logs are historical. The continuation script is separate evidence only. iOS native tests and the Android keyboard checks are listed in RESULT.md. Native checks and any exception are recorded in `RESULT.md`; do not treat an old log whose filename says “final” as proof. Use the explicitly listed final successful summaries/logs there.
+The JavaScript suite expects 53 tests across 11 suites. See [Final isolated Android qualification](RESULT.md#final-isolated-android-qualification) for the current script hashes, full-flow result, and device settings. Earlier 133-check runs have different hashes. Continuation evidence covers only the path from the one-approval Today state. Historical iOS and standalone Android keyboard checks are listed in `RESULT.md`.
 
 ```sh
 npm test
@@ -187,6 +187,8 @@ npx expo-doctor
 .venv/bin/python scripts/contrast.py
 .venv/bin/python scripts/check_font_metadata.py
 .venv/bin/python scripts/verify_snapshots.py
+.venv/bin/python scripts/test_device_guard.py
+.venv/bin/python scripts/test_evidence.py
 # Needs installed native Android client + Metro/private emulator; clears ONLY this app's data:
 .venv/bin/python scripts/verify_flow.py
 .venv/bin/python scripts/verify_keyboard_android.py
@@ -295,7 +297,7 @@ Old `compare/v*-pass*/` iterations and superseded logs/videos are not runtime de
 
 ## Known gaps and deliberately unfinished ideas
 
-- **Android full E2E (issue #73):** a cold-boot “System UI isn't responding” dialog (reproduced) stole focus before the first approval; `device.py` `settle_system_ui()` records it and presses *Wait* only after a fresh, confirmed dump verifies the focused dialog is System UI's. The reported post-approval `could not get idle state` was **not reproduced** and its cause is undetermined (no link to the startup ANR is claimed). Full flow passed on an earlier script revision: `passed: true`, 133 checks (`artifacts/v11-flow-rerun3.log`); the exact final scripts' isolated-emulator qualification (hashes, check count, settings) is recorded only in RESULT.md, "Null-focus ANR repair and private-emulator qualification". `fresh_tree()` keeps stale XML out and `UiAutomatorIdleError` fails fast. After the null-focus ANR repair and the adb-server ownership binding, the exact final scripts (`device.py` `dd10d48e…`) passed the full flow (133 checks, exit 0, hashes and restored settings in RESULT.md) on a second disposable private emulator (adb 5639, console 5630, Metro 8629); `settle_system_ui()` waits for a concrete non-ANR focus after a Wait tap and never taps the same ANR window twice. Re-verify after any change; start from an emulator with no soft keyboard showing; historical logs are not evidence. Python helpers need Python 3.11+ with Pillow 13 (PR #76: explicit `.venv` from a supported interpreter, e.g. 3.15 as an example only; the qualification used a disposable 3.13.18 venv). Isolated runs require `WHUMPO_EVIDENCE_ROOT` (existing directory outside the checkout) and never start an adb server; the `dd10d48e…` hashes above predate the post-review repair, so re-qualify before claiming a pass.
+- **Android full E2E (issue #73).** A cold-boot System UI ANR once stole focus before the first approval. The harness checks the focused dialog against a fresh hierarchy and allows one guarded Wait tap per window token. After seeing an ANR it requires concrete non-ANR focus to recover. The reported post-first-approval idle error remains unreproduced and its cause is undetermined. See [Final isolated Android qualification](RESULT.md#final-isolated-android-qualification) for the current result and exact script hashes.
 
 - **Hardware Shift+Enter on an otherwise single-line input:** RN’s portable key event does not expose modifier flags. Single-line Return, multiline editing/scrolling and the accessible Insert a new line action work. A platform modifier-key adapter was not added.
 - Development clients require local Metro on cold launch. A standalone release build, App Store/device signing, backend/authentication, real publication/payments/notifications, physical file/photo attachment and external support delivery are not implemented.

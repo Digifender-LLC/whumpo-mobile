@@ -2,7 +2,20 @@
 """Screenshot an Android emulator via its console port (no adb). Usage: emu_shot.py <console_port> <outdir>
 Prints the PNG path. Requires ~/.emulator_console_auth_token."""
 import socket, os, sys, glob, time
-port, out = int(sys.argv[1]), sys.argv[2]; os.makedirs(out, exist_ok=True)
+from device import CONSOLE_PORT, CUSTOM_ENDPOINT, confine, verify_endpoint
+port, out = int(sys.argv[1]), sys.argv[2]
+if CUSTOM_ENDPOINT:
+    verify_endpoint()
+    if port != CONSOLE_PORT:
+        raise PermissionError("Screenshot port must match the owned emulator console")
+    capture = confine(out)
+    if not capture.is_dir():
+        raise FileNotFoundError("An isolated screenshot requires an existing capture directory")
+    out = str(capture)
+else:
+    os.makedirs(out, exist_ok=True)
+if "\n" in out or "\r" in out:
+    raise ValueError("The console requires a single-line capture directory")
 tok = open(os.path.expanduser("~/.emulator_console_auth_token")).read().strip()
 before = set(glob.glob(out + "/*.png"))
 s = socket.create_connection(("127.0.0.1", port), timeout=5)

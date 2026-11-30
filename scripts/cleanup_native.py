@@ -1,7 +1,7 @@
 """Dispose only this preview's private devices/services and its own build caches."""
 from pathlib import Path
 import subprocess,os,signal,json,shutil,plistlib,time,socket
-ROOT=Path(__file__).resolve().parents[1];os.chdir(ROOT);report={'project':str(ROOT),'actions':[]}
+ROOT=Path(__file__).resolve().parents[1]
 def record(s):report['actions'].append(s);print(s,flush=True)
 def run(a,check=True,env=None):return subprocess.run(a,check=check,text=True,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,env=env).stdout
 import sys
@@ -10,10 +10,10 @@ import device
 # This command applies the checkout's legacy v11 settings and deletes the legacy simulator record, so it is restricted to the legacy
 # endpoint. An isolated run is refused before any side effect; it has no run-local settings or ownership records to act on.
 if device.CUSTOM_ENDPOINT:raise SystemExit('cleanup_native.py is legacy-only (default 5619/5620/5621/8619); refusing an isolated endpoint. Stop the isolated emulator and adb server by the pids this run started.')
+os.chdir(ROOT);report={'project':str(ROOT),'actions':[]}
 # Native provenance must be finalized before removing installed applications/builds.
 assert json.loads((ROOT/'artifacts/v11-native-provenance.json').read_text())['native_only']
-from device import ADB_PORT,SERIAL,CONSOLE_PORT,TRANSPORT_PORT,METRO_PORT
-adb=device.ADB;P=str(ADB_PORT)
+from device import ADB_PORT,CONSOLE_PORT,TRANSPORT_PORT,METRO_PORT
 # One validated endpoint for the whole cleanup: every adb call goes through the pinned command builder, re-proved before each call.
 def dev(*args):
  device.reconnect() # legacy only: starts the private daemon explicitly before connecting, so recovery works after the daemon stopped

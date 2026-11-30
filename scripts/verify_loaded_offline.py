@@ -1,6 +1,7 @@
 """The already loaded native app remains functional with its local Metro server stopped."""
 from device import *
 import socket,json
+refuse_isolated('verify_loaded_offline.py')
 os.chdir(ROOT)
 s=socket.socket();s.settimeout(1)
 assert s.connect_ex(('127.0.0.1',8619))!=0,'Stop only this project Metro server first'

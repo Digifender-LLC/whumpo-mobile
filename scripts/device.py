@@ -1,4 +1,5 @@
-import os,subprocess,sys,time,re,shlex,urllib.parse,xml.etree.ElementTree as ET
+import os,subprocess,sys,time,re,shlex,secrets,tempfile,urllib.parse,xml.etree.ElementTree as ET
+from contextlib import contextmanager
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
 # Endpoints. Defaults are the project's private ports; WHUMPO_* variables select another private endpoint (e.g. a second disposable
@@ -23,18 +24,67 @@ def verify_evidence_root():
  if OUT==ROOT or ROOT in OUT.parents or OUT in ROOT.parents or not OUT.is_dir():raise PermissionError('Isolated run requires WHUMPO_EVIDENCE_ROOT, an existing directory outside the checkout (got %s); refusing to touch evidence'%OUT)
 verify_evidence_root()
 def confine(path):
- """Resolve an evidence path (relative paths are relative to the evidence root, never the caller's cwd). An isolated run raises
- unless the fully resolved path (symlinks followed) stays inside the sandbox, so nothing outside it is created, deleted or
- overwritten. Call before every mkdir/write/unlink of evidence."""
+ """Resolve a path inside the evidence root, independently of the caller's working directory."""
  p=Path(path);p=(p if p.is_absolute() else OUT/p).resolve()
- if CUSTOM_ENDPOINT and p!=OUT and OUT not in p.parents:raise PermissionError('Evidence path %s resolves outside the sandbox %s; refusing to write'%(p,OUT))
+ if p!=OUT and OUT not in p.parents:raise PermissionError('Evidence path %s resolves outside the sandbox %s; refusing to write'%(p,OUT))
  return p
 def refuse_isolated(name):
  """Scripts that write to the checkout (screenshots, compare/) must not run against an isolated endpoint; call before any side effect."""
  if CUSTOM_ENDPOINT:raise PermissionError('%s writes to the checkout and supports only the default endpoints; refusing isolated mode'%name)
-def artifacts_dir():
- """Confined <sandbox>/artifacts, created if missing."""
- d=confine('artifacts');d.mkdir(exist_ok=True);return d
+
+@contextmanager
+def _evidence_parent(path, *, create=False):
+ """Open the checked directory and keep writes, replacement and cleanup relative to its descriptor."""
+ target = confine(path)
+ parts = target.relative_to(OUT).parts
+ if not parts:
+  raise PermissionError('Evidence output must name a file inside the evidence root')
+ flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+ directory = os.open(OUT, flags)
+ try:
+  for part in parts[:-1]:
+   if create:
+    try:
+     os.mkdir(part, mode=0o700, dir_fd=directory)
+    except FileExistsError:
+     pass
+   child = os.open(part, flags, dir_fd=directory)
+   os.close(directory)
+   directory = child
+  yield directory, parts[-1]
+ finally:
+  os.close(directory)
+
+@contextmanager
+def open_evidence(path):
+ """Write a file privately, then publish it atomically beside its final name."""
+ with _evidence_parent(path, create=True) as (directory, name):
+  temporary = '.whumpo-' + secrets.token_hex(16) + '.tmp'
+  descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+                       0o600, dir_fd=directory)
+  try:
+   with os.fdopen(descriptor, 'wb') as output:
+    yield output
+   os.replace(temporary, name, src_dir_fd=directory, dst_dir_fd=directory)
+  except BaseException:
+   try:
+    os.unlink(temporary, dir_fd=directory)
+   except FileNotFoundError:
+    pass
+   raise
+
+def write_evidence(path, text):
+ with open_evidence(path) as output:
+  output.write(text.encode('utf-8'))
+
+def clear_evidence(path):
+ """Invalidate a previous report without creating a directory to do so."""
+ try:
+  with _evidence_parent(path) as (directory, name):
+   os.unlink(name, dir_fd=directory)
+ except FileNotFoundError:
+  pass
+
 os.environ['ANDROID_ADB_SERVER_PORT']=str(ADB_PORT)
 ADB=str(Path.home()/'Library/Android/sdk/platform-tools/adb')
 def _text(v):
@@ -100,17 +150,16 @@ def adb_env():
 def reconnect(deadline=None):
  """Reconnect to the private transport. Legacy defaults explicitly start the private loopback daemon first (adb never auto-starts one when
  -H is pinned; no -H here, inherited address removed). An isolated run never starts a server: the launcher-owned adb recorded in
- WHUMPO_ADB_PID must already exist, and if it disappears verify_endpoint fails the run instead of adb spawning a daemon nobody records."""
+ WHUMPO_ADB_PID must already exist. Check ownership immediately before and after connect so callers can send a command only
+ after the same isolated endpoint is verified again."""
  verify_endpoint(deadline=deadline)
  if not CUSTOM_ENDPOINT:subprocess.run([ADB,'-P',str(ADB_PORT),'start-server'],check=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=_budget(deadline,15),env=adb_env())
- verify_endpoint(deadline=deadline)
  subprocess.run(adb_argv('connect',SERIAL,serial=False),check=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=_budget(deadline,10),env=adb_env())
  verify_endpoint(deadline=deadline)
 def adb(*args,attempts=4,deadline=None):
  for attempt in range(attempts):
   try:
-   reconnect(deadline) # ownership is re-proved before and after the reconnect and again right before the command, so a listener that changes owners mid-run is never driven
-   verify_endpoint(deadline=deadline)
+   reconnect(deadline) # ends with an ownership check, immediately before the command
    return subprocess.check_output(adb_argv(*args),text=True,stderr=subprocess.STDOUT,timeout=_budget(deadline,30),env=adb_env())
   except (subprocess.CalledProcessError,subprocess.TimeoutExpired) as e:
    out=_text(getattr(e,'output',None))
@@ -124,10 +173,12 @@ IDLE_ERROR='could not get idle state'
 class UiAutomatorIdleError(RuntimeError):
  """UIAutomator could not reach an idle state; never retried or masked so the cause can be investigated."""
 def _idle_failure(raw):
+ path='artifacts/v11-uiautomator-idle-failure.txt'
  try:
-  (artifacts_dir()/'v11-uiautomator-idle-failure.txt').write_text(raw)
- except OSError:pass # diagnostics are best-effort; the typed idle error must still propagate
- return UiAutomatorIdleError(IDLE_ERROR+' (raw output in artifacts/v11-uiautomator-idle-failure.txt): '+raw.strip())
+  write_evidence(path,raw)
+ except (OSError, ValueError, RuntimeError) as error:
+  return UiAutomatorIdleError(f'{IDLE_ERROR} (could not save diagnostic: {error}): {raw.strip()}')
+ return UiAutomatorIdleError(f'{IDLE_ERROR} (raw output in {path}): {raw.strip()}')
 def fresh_tree(remote,deadline=None):
  """Dump the UI hierarchy to a cleared remote path and return its root. The dump must report success; an idle-state
  failure or a missing/unparseable file propagates before any XML is read, so an old tree can never be used."""
@@ -206,7 +257,7 @@ def focus_line(deadline=None):
 def concrete_focus(line):
  """True only for a real focused window record ('mCurrentFocus=Window{... name}'); 'mCurrentFocus=null' and anything else is not."""
  return re.search(r'mCurrentFocus=Window\{\S+ \S+ \S+[^}]*\}',line) is not None
-_TAPPED_ANR=set() # focus lines of ANR windows already sent a Wait tap; kept for the lifetime of this process (one emulator run) so successive settle_system_ui() calls never re-tap a window
+_TAPPED_ANR=set() # Window tokens persist across launches within this emulator run.
 def settle_system_ui(timeout=120):
  """Cold-boot emulators can show a modal 'System UI isn't responding' dialog that steals focus from the app
  (observed: focused 'Application Not Responding: com.android.systemui' dialog). Record the evidence, then press the dialog's own
@@ -219,14 +270,16 @@ def settle_system_ui(timeout=120):
   line=focus_line(deadline)
   if time.monotonic()>=deadline:raise TimeoutError('focus result arrived after the deadline; refusing to treat it as recovery or tap')
   if 'Application Not Responding' not in line:
-   # Observed race: ANR -> Wait tap -> 'mCurrentFocus=null' -> the same ANR window returns. After a tap, null/unnamed focus is
+   # Observed race: ANR -> Wait tap -> 'mCurrentFocus=null' -> the same ANR window returns. While recovering, null/unnamed focus is
    # a transient gap, not recovery: keep polling (bounded by the deadline) until a concrete non-ANR window holds focus.
    if not anr_seen or concrete_focus(line):return
    time.sleep(max(0,min(.5,deadline-time.monotonic())));continue
   anr_seen=True
-  if line in tapped:time.sleep(max(0,min(1,deadline-time.monotonic())));continue # poll only; fails at the deadline if the same window persists
-  if not re.search(r'Window\{\S+ \S+ '+re.escape(SYSTEMUI_ANR_TITLE)+r'\}',line):raise AssertionError('Unexpected ANR dialog: '+line.strip())
-  (artifacts_dir()/'v11-systemui-anr.txt').write_text(line+'\n'+adb('shell','logcat','-d','-b','events','-t','400',deadline=deadline))
+  window=re.search(r'mCurrentFocus=Window\{(\S+) \S+ '+re.escape(SYSTEMUI_ANR_TITLE)+r'\}',line)
+  if not window:raise AssertionError('Unexpected ANR dialog: '+line.strip())
+  token=window.group(1)
+  if token in tapped:time.sleep(max(0,min(1,deadline-time.monotonic())));continue
+  write_evidence('artifacts/v11-systemui-anr.txt',line+'\n'+adb('shell','logcat','-d','-b','events','-t','400',deadline=deadline))
   tree=fresh_tree('/sdcard/whumpo-anr-%d-%d.xml'%(os.getpid(),time.time_ns()),deadline)
   ns=list(tree.iter('node'))
   if time.monotonic()>=deadline:raise TimeoutError('ANR hierarchy arrived after the deadline; refusing to tap')
@@ -238,7 +291,7 @@ def settle_system_ui(timeout=120):
   wait=waits[0]
   x1,y1,x2,y2=map(int,re.findall(r'\d+',wait.get('bounds')))
   if not guarded_tap((x1+x2)//2,(y1+y2)//2,line,deadline):continue # focus changed since the dump: nothing was sent; discard the XML and re-evaluate from a fresh dump
-  tapped.add(line) # recheck focus immediately; polling above is bounded by the deadline
+  tapped.add(token) # recheck focus immediately; polling above is bounded by the deadline
  raise AssertionError('System UI ANR dialog did not clear (or no concrete non-ANR window took focus) before the deadline')
 APP_ID='com.whumpo.expomock'
 def launch(path='today',restart=False):
@@ -268,15 +321,22 @@ def launch(path='today',restart=False):
 def swipe():adb('shell','input','swipe','520','1740','520','650','400');time.sleep(.4)
 def back():adb('shell','input','keyevent','4');time.sleep(.4)
 def shot(path):
- verify_endpoint() # validated immediately before the console connection; an invalid endpoint launches no helper
- path=confine(path);out=confine('screenshots/temp') # confined before any directory is created or file written
+ verify_endpoint()
+ target = confine(path)
  time.sleep(.9) # Record a settled state after Android ripple/keyboard transitions.
  from PIL import Image
- out.mkdir(parents=True,exist_ok=True);path.parent.mkdir(parents=True,exist_ok=True)
- p=subprocess.check_output([sys.executable,str(ROOT/'scripts/emu_shot.py'),str(CONSOLE_PORT),str(out)],text=True).strip();im=Image.open(p)
- if im.size==(1080,2400):im=im.crop((0,30,1080,2370))
- assert im.size==(1080,2340),im.size
- im.save(path);Path(p).unlink()
- print('Captured '+str(path),flush=True)
- if Path(path).name in ['02-more.png','07-more-200pct.png']:
-  assert sum(n for n,c in im.convert('RGB').getcolors(im.width*im.height) if c==(48,48,48))>200000, 'More capture must contain the native tile grid'
+ with tempfile.TemporaryDirectory(dir=OUT, prefix='.whumpo-shot-') as capture:
+  png = subprocess.check_output(
+   [sys.executable, str(ROOT/'scripts/emu_shot.py'), str(CONSOLE_PORT), capture], text=True
+  ).strip()
+  raw = Path(png).resolve()
+  if raw.parent != Path(capture) or raw.suffix != '.png':
+   raise RuntimeError('Emulator console did not return a screenshot in its capture directory')
+  with Image.open(raw) as image:
+   frame = image.crop((0, 30, 1080, 2370)) if image.size == (1080, 2400) else image
+   assert frame.size == (1080, 2340), frame.size
+   if target.name in ('02-more.png', '07-more-200pct.png'):
+    assert sum(n for n,c in frame.convert('RGB').getcolors(frame.width*frame.height) if c==(48,48,48))>200000, 'More capture must contain the native tile grid'
+   with open_evidence(target) as output:
+    frame.save(output, format='PNG')
+ print('Captured '+str(target),flush=True)

@@ -1,6 +1,7 @@
 """Measure native accessibility bounds of the compact action and header alignment."""
 from device import *
 import json
+refuse_isolated('verify_layout.py')
 os.chdir(ROOT)
 adb('shell','settings','put','system','font_scale','1.0');launch('today',restart=True)
 ns=nodes()

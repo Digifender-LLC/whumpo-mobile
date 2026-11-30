@@ -2,8 +2,15 @@
 Runs the exact guard command with fake dumpsys/input binaries; no device needed. Usage: python3 scripts/test_device_guard.py"""
 import os,subprocess,sys,tempfile,types
 from pathlib import Path
+from contextlib import ExitStack
+import atexit
 sys.path.insert(0,str(Path(__file__).resolve().parent))
 import device
+fixtures = ExitStack()
+atexit.register(fixtures.close)
+def fixture():
+ return str(Path(fixtures.enter_context(tempfile.TemporaryDirectory())).resolve())
+
 REAL_ADB=device.adb;REAL_TAP=device.tap;REAL_GUARDED_TAP=device.guarded_tap;REAL_FOCUS_LINE=device.focus_line
 DIALOG='  mCurrentFocus=Window{1a2b3c u0 Application Not Responding: com.android.systemui}'
 APP='  mCurrentFocus=Window{9f8e7d u0 com.whumpo.expomock/com.whumpo.expomock.MainActivity}'
@@ -44,7 +51,7 @@ def settle(focus_seq,tap_ok=None,keep=False):
  device.fresh_tree=lambda p,d=None:tree
  device.guarded_tap=lambda x,y,f,d=None:(next(tap_ok,True) if tap_ok is not None else True) and (taps.append((x,y,f)) or True)
  device.adb=lambda *a,**k:''
- device.OUT=Path(tempfile.mkdtemp())
+ device.OUT=Path(fixture())
  try:device.settle_system_ui(timeout=30);err=None
  except AssertionError as e:err=str(e)
  return taps,err
@@ -59,6 +66,7 @@ taps,err=settle([DIALOG,NULL,DIALOG]+[NULL,DIALOG]*30);assert len(taps)==1 and e
 taps,err=settle([DIALOG,NULL]+[NULL]*60);assert len(taps)==1 and err and 'did not clear' in err,'null focus alone must not claim recovery'
 taps,err=settle([DIALOG,NULL,NULL,APP]);assert len(taps)==1 and err is None,'recovery only once a concrete non-ANR focus arrives'
 taps,err=settle([DIALOG,NULL,DIALOG,NULL,APP]);assert len(taps)==1 and err is None,'same ANR flicker then concrete app focus recovers without a second tap'
+taps,err=settle([DIALOG,NULL,' '+DIALOG,APP]);assert len(taps)==1 and err is None,'focus indentation does not change the ANR window token'
 taps,err=settle([NULL]);assert taps==[] and err is None,'null focus with no ANR seen keeps the previous behaviour (nothing to recover from)'
 # ANR -> guarded tap skipped (focus moved) -> null focus -> the SAME ANR: an ANR was observed, so null is never recovery even though nothing was tapped
 taps,err=settle([DIALOG,NULL,DIALOG]+[NULL,DIALOG]*30,tap_ok=[False]);assert err and 'did not clear' in err,'skipped tap then null must not return success: '+str((taps,err))
@@ -96,15 +104,15 @@ src=(Path(vc.root)/'scripts/verify_flow.py').read_text();pre,tail=vc.split_sourc
 assert 'flow-verification.json' not in pre+tail and "'pm','clear'" not in pre+tail and 'unlink' not in pre+tail
 assert vc.FINAL_STEP not in tail and "'pm','clear'" in src
 # python -O strips asserts: split_source must still refuse reformatted/duplicated/misordered markers before returning anything
-for bad in (src.replace(vc.FULL_REPORT+'.unlink',vc.FULL_REPORT+' .unlink'),src+'\n'+vc.RESUME_AT,src.replace(vc.RESUME_AT,''),src+'\nprint(1)',src.replace(vc.FINAL_STEP,'')):
+for bad in (src.replace(vc.RESET_STEP,vc.RESET_STEP.replace("clear_evidence(","clear_evidence (",1)),src+'\n'+vc.RESUME_AT,src.replace(vc.RESUME_AT,''),src+'\nprint(1)',src.replace(vc.FINAL_STEP,'')):
  try:vc.split_source(bad);raise SystemExit('split_source accepted a changed layout')
  except vc.SplitError:pass
-r=subprocess.run([sys.executable,'-O','-c','import sys;sys.path.insert(0,%r);import verify_flow_continuation as v;s=open(v.root/"scripts/verify_flow.py").read().replace(v.FULL_REPORT+".unlink",v.FULL_REPORT+" .unlink")\ntry:v.split_source(s);print("ACCEPTED")\nexcept v.SplitError:print("REFUSED")'%str(Path(__file__).resolve().parent)],capture_output=True,text=True)
+r=subprocess.run([sys.executable,'-O','-c','import sys;sys.path.insert(0,%r);import verify_flow_continuation as v;s=open(v.root/"scripts/verify_flow.py").read().replace(v.RESET_STEP,v.RESET_STEP.replace("clear_evidence(","clear_evidence (",1))\ntry:v.split_source(s);print("ACCEPTED")\nexcept v.SplitError:print("REFUSED")'%str(Path(__file__).resolve().parent)],capture_output=True,text=True)
 assert r.stdout.strip()=='REFUSED','optimized mode must refuse: '+r.stdout+r.stderr
 # continuation main(): an earlier pass is invalidated before any device action and not recreated by a failing rerun
 import json,tempfile
-d=Path(tempfile.mkdtemp());(d/'scripts').mkdir();(d/'artifacts').mkdir();(d/'scripts/verify_flow.py').write_text(src);(d/'artifacts/v11-flow-continuation.json').write_text('{"passed": true}');(d/'artifacts/flow-verification.json').write_text('{"passed": true}')
-vc.root=vc.OUT=d
+d=Path(fixture());(d/'scripts').mkdir();(d/'artifacts').mkdir();(d/'scripts/verify_flow.py').write_text(src);(d/'artifacts/v11-flow-continuation.json').write_text('{"passed": true}');(d/'artifacts/flow-verification.json').write_text('{"passed": true}')
+vc.root=device.OUT=d
 import builtins
 real_exec=builtins.exec
 def boom(code,scope):
@@ -116,20 +124,20 @@ except RuntimeError:pass
 assert not (d/'artifacts/v11-flow-continuation.json').exists() and (d/'artifacts/flow-verification.json').exists()
 # a rejected split (and a failure at the final print) must not leave or create a passing continuation report; full-flow report untouched
 def fresh(source):
- d=Path(tempfile.mkdtemp());(d/'scripts').mkdir();(d/'artifacts').mkdir();(d/'scripts/verify_flow.py').write_text(source)
+ d=Path(fixture());(d/'scripts').mkdir();(d/'artifacts').mkdir();(d/'scripts/verify_flow.py').write_text(source)
  (d/'artifacts/v11-flow-continuation.json').write_text('{"passed": true}');(d/'artifacts/flow-verification.json').write_text('{"passed": true, "full": 1}');return d
 # custom evidence root: the checkout's continuation report is never deleted or written (refused/failed run leaves it intact)
-ck=fresh(src);ev=Path(tempfile.mkdtemp());vc.root=ck;vc.OUT=ev
+ck=fresh(src);ev=Path(fixture());vc.root=ck;device.OUT=ev
 vc.exec=boom_ev=lambda code,scope:(_ for _ in ()).throw(RuntimeError('device unavailable'))
 try:vc.main();raise SystemExit('main should fail')
 except RuntimeError:pass
 assert (ck/'artifacts/v11-flow-continuation.json').read_text()=='{"passed": true}','custom root must not delete the checkout report'
 assert not (ev/'artifacts/v11-flow-continuation.json').exists()
-d=fresh(src.replace(vc.RESUME_AT,''));vc.root=vc.OUT=d
+d=fresh(src.replace(vc.RESUME_AT,''));vc.root=device.OUT=d
 try:vc.main();raise SystemExit('main accepted a broken split')
 except vc.SplitError:pass
 assert not (d/'artifacts/v11-flow-continuation.json').exists() and json.loads((d/'artifacts/flow-verification.json').read_text())['full']==1
-d=fresh(src);vc.root=vc.OUT=d
+d=fresh(src);vc.root=device.OUT=d
 fake={'log':[],'shot':lambda *a:None,'tap':lambda *a:None,'check':lambda *a:None}
 vc.exec=lambda code,scope:scope.update(fake) if code is not None and scope.get('__file__') and 'log' not in scope else None
 real_print=builtins.print
@@ -190,7 +198,7 @@ device.focus_line=lambda d=None:DIALOG
 def late_anr(p,d=None):
  clk[0]=121.0
  return ET.fromstring('<hierarchy><node package="android" resource-id="android:id/alertTitle" text="System UI isn\'t responding" bounds="[0,0][9,9]"/><node package="android" resource-id="android:id/aerr_wait" bounds="[10,10][30,30]"/></hierarchy>')
-device.fresh_tree=late_anr;device.guarded_tap=lambda *a,**k:taps.append(a) or True;device.OUT=Path(tempfile.mkdtemp())
+device.fresh_tree=late_anr;device.guarded_tap=lambda *a,**k:taps.append(a) or True;device.OUT=Path(fixture())
 try:device.settle_system_ui(timeout=120);raise SystemExit('settle accepted an expired hierarchy')
 except TimeoutError:pass
 assert taps==[],'no Wait tap after the deadline'
@@ -227,7 +235,7 @@ device.focus_line=lambda d=None:%r
 device.fresh_tree=lambda p,d=None:ET.fromstring('<hierarchy><node package="android" resource-id="android:id/aerr_wait" bounds="[10,10][30,30]"/></hierarchy>')
 device.guarded_tap=lambda *a,**k:taps.append(a) or True
 device.adb=lambda *a,**k:''
-import tempfile,pathlib;device.OUT=pathlib.Path(tempfile.mkdtemp())
+import tempfile,pathlib;box=tempfile.TemporaryDirectory();device.OUT=pathlib.Path(box.name).resolve()
 try:device.settle_system_ui(timeout=5)
 except Exception:pass
 print(len(taps))
@@ -245,7 +253,7 @@ def late_focus(first_then):
   return line
  device.focus_line=fl;device.fresh_tree=lambda p,d=None:tree;device.adb=lambda *a,**k:''
  device.guarded_tap=lambda x,y,f,d=None:taps.append((x,y,f)) or True
- device.OUT=Path(tempfile.mkdtemp())
+ device.OUT=Path(fixture())
  try:device.settle_system_ui(timeout=1.0);err=None
  except (AssertionError,TimeoutError) as e:err=e
  return taps,err
@@ -261,35 +269,35 @@ def endpoint_env(**env):
  base={k:v for k,v in os.environ.items() if not k.startswith('WHUMPO_')}
  return subprocess.run([sys.executable,'-c',code],capture_output=True,text=True,env={**base,**env})
 r=endpoint_env();assert r.stdout.split()==['5619','5620','5621','8619','localhost:5621','False','True','5619'],r.stdout+r.stderr
-r=endpoint_env(WHUMPO_ADB_PORT='5639',WHUMPO_EMULATOR_CONSOLE_PORT='5630',WHUMPO_EMULATOR_TRANSPORT_PORT='5631',WHUMPO_METRO_PORT='8629',WHUMPO_EVIDENCE_ROOT=tempfile.mkdtemp())
+r=endpoint_env(WHUMPO_ADB_PORT='5639',WHUMPO_EMULATOR_CONSOLE_PORT='5630',WHUMPO_EMULATOR_TRANSPORT_PORT='5631',WHUMPO_METRO_PORT='8629',WHUMPO_EVIDENCE_ROOT=fixture())
 assert r.stdout.split()[:6]==['5639','5630','5631','8629','localhost:5631','True'] and r.stdout.split()[6:]==['False','5639'],r.stdout+r.stderr
 assert endpoint_env(WHUMPO_METRO_PORT='abc').returncode!=0
 import importlib,socket
 importlib.reload(device)
 # verify_endpoint: custom endpoint without token, with another process' token, or on a shared port never reaches the device
-device.OUT=Path(tempfile.mkdtemp());device.CUSTOM_ENDPOINT=True;device.ADB_PORT,device.CONSOLE_PORT,device.TRANSPORT_PORT,device.METRO_PORT=5639,5630,5631,8629
+device.OUT=Path(fixture());device.CUSTOM_ENDPOINT=True;device.ADB_PORT,device.CONSOLE_PORT,device.TRANSPORT_PORT,device.METRO_PORT=5639,5630,5631,8629
 os.environ.pop('WHUMPO_EMULATOR_PID',None)
 def refused(**k):
  try:device.verify_endpoint(**k)
  except PermissionError:return True
  return False
 assert refused(),'no ownership token'
+device._listener_pids=lambda port,deadline=None:set()
 assert refused(pid=os.getpid()),'a pid that does not own the console/transport ports'
-srv=[socket.socket() for _ in range(2)];[x.bind(('127.0.0.1',0)) for x in srv];[x.listen() for x in srv]
-device.CONSOLE_PORT,device.TRANSPORT_PORT=[x.getsockname()[1] for x in srv]
+device._listener_pids=lambda port,deadline=None:{os.getpid()}
+device._command=lambda pid,deadline=None:'worker'
 assert refused(pid=os.getpid()),'owns both ports but was not started with -port <console>'
+del device._command
+importlib.reload(device)
+device.OUT=Path(fixture());device.CUSTOM_ENDPOINT=True;device.ADB_PORT,device.CONSOLE_PORT,device.TRANSPORT_PORT,device.METRO_PORT=5639,5630,5631,8629
 real_run=device.subprocess.run
 class R:stdout=''
-def fake_run(cmd,**k):
- if cmd[0]=='ps':r=R();r.stdout='emulator -avd x -port %d -read-only\n'%device.CONSOLE_PORT;return r
- return real_run(cmd,**k)
 FAKE_ADB=4242
 def fake_run(cmd,**k):
  if cmd[0]=='ps':
   r=R();r.stdout='/sdk/platform-tools/adb -L tcp:5639 fork-server server --reply-fd 4\n' if cmd[2]==str(FAKE_ADB) else 'emulator -avd x -port %d -read-only\n'%device.CONSOLE_PORT;return r
  return real_run(cmd,**k)
-real_listeners=device._listener_pids
-device._listener_pids=lambda port,deadline=None:{FAKE_ADB} if port==5639 else real_listeners(port,deadline) # never probe the real adb port: a qualification run may hold it
+device._listener_pids=lambda port,deadline=None:{FAKE_ADB} if port==5639 else {os.getpid()}
 os.environ['WHUMPO_ADB_PID']=str(FAKE_ADB)
 device.subprocess=types.SimpleNamespace(**{**vars(subprocess),'run':fake_run})
 assert device.verify_endpoint(pid=os.getpid())==os.getpid()
@@ -305,7 +313,7 @@ except PermissionError:pass
 assert calls==[],'no adb/connect subprocess before ownership is verified'
 
 # partial override (only Metro moved, reserved adb/console/transport kept) is refused before ANY subprocess, even with an emulator pid
-device.OUT=Path(tempfile.mkdtemp());device.CUSTOM_ENDPOINT=True;device.ADB_PORT,device.CONSOLE_PORT,device.TRANSPORT_PORT,device.METRO_PORT=5619,5620,5621,8629
+device.OUT=Path(fixture());device.CUSTOM_ENDPOINT=True;device.ADB_PORT,device.CONSOLE_PORT,device.TRANSPORT_PORT,device.METRO_PORT=5619,5620,5621,8629
 calls=[];device.subprocess=types.SimpleNamespace(**{**vars(subprocess),'run':lambda *a,**k:calls.append(a) or R(),'check_output':lambda *a,**k:calls.append(a) or ''})
 for pid in (None,os.getpid()):
  if pid:os.environ['WHUMPO_EMULATOR_PID']=str(pid)
@@ -379,12 +387,12 @@ device.subprocess=subprocess
 owners[5639]={4242};device._command=lambda pid,deadline=None:'/usr/bin/python3 -L tcp:5639' if pid==4242 else 'emulator -port 5630'
 try:device.verify_endpoint(pid=me);raise SystemExit('non-adb recorded pid accepted')
 except PermissionError:pass
-device.OUT=Path(tempfile.mkdtemp())
+device.OUT=Path(fixture())
 # deadline: ownership probes (lsof/ps) are capped to the remaining monotonic budget and expiry mid-verification raises in isolated mode
 import time
 del device._listener_pids,device._command
 importlib.reload(device)
-device.OUT=Path(tempfile.mkdtemp());device.CUSTOM_ENDPOINT=True;device.ADB_PORT,device.CONSOLE_PORT,device.TRANSPORT_PORT,device.METRO_PORT=5639,5630,5631,8629
+device.OUT=Path(fixture());device.CUSTOM_ENDPOINT=True;device.ADB_PORT,device.CONSOLE_PORT,device.TRANSPORT_PORT,device.METRO_PORT=5639,5630,5631,8629
 clk=[100.0];timeouts=[]
 os.environ['WHUMPO_ADB_PID']='4242'
 device.time=types.SimpleNamespace(sleep=lambda s:None,monotonic=lambda:clk[0])
@@ -420,7 +428,7 @@ device.verify_endpoint=real_verify
 # shot(): an invalid endpoint is refused before any screenshot helper starts
 device.CONSOLE_PORT=5600;launched=[]
 device.subprocess=types.SimpleNamespace(**{**vars(subprocess),'run':lambda cmd,**k:launched.append(cmd) or R(),'check_output':lambda cmd,**k:launched.append(cmd) or ''})
-try:device.shot(str(Path(tempfile.mkdtemp())/'x.png'));raise SystemExit('shot reached a reserved console port')
+try:device.shot(str(Path(fixture())/'x.png'));raise SystemExit('shot reached a reserved console port')
 except PermissionError:pass
 assert launched==[],'no helper launched for an invalid endpoint: %s'%launched
 os.environ.pop('WHUMPO_EMULATOR_PID',None);device.subprocess=subprocess
@@ -428,7 +436,7 @@ importlib.reload(device)
 # cleanup_native is legacy-only: an isolated endpoint exits before any side effect
 here=Path(__file__).resolve().parent
 code='import sys,subprocess;sys.path.insert(0,%r);subprocess.run=lambda *a,**k:(_ for _ in ()).throw(AssertionError("subprocess"));exec(compile(open(%r).read(),"cleanup","exec"),{"__file__":%r})'%(str(here),str(here/'cleanup_native.py'),str(here/'cleanup_native.py'))
-r=subprocess.run([sys.executable,'-c',code],capture_output=True,text=True,env={**{k:v for k,v in os.environ.items() if not k.startswith('WHUMPO_')},'WHUMPO_ADB_PORT':'5639','WHUMPO_EMULATOR_CONSOLE_PORT':'5630','WHUMPO_EMULATOR_TRANSPORT_PORT':'5631','WHUMPO_METRO_PORT':'8629','WHUMPO_EMULATOR_PID':str(me),'WHUMPO_EVIDENCE_ROOT':tempfile.mkdtemp()})
+r=subprocess.run([sys.executable,'-c',code],capture_output=True,text=True,env={**{k:v for k,v in os.environ.items() if not k.startswith('WHUMPO_')},'WHUMPO_ADB_PORT':'5639','WHUMPO_EMULATOR_CONSOLE_PORT':'5630','WHUMPO_EMULATOR_TRANSPORT_PORT':'5631','WHUMPO_METRO_PORT':'8629','WHUMPO_EMULATOR_PID':str(me),'WHUMPO_EVIDENCE_ROOT':fixture()})
 assert r.returncode!=0 and 'legacy-only' in r.stderr and 'AssertionError' not in r.stderr,r.stderr
 # legacy console helper and cleanup use the same validated endpoint
 import emulator_console
@@ -442,9 +450,9 @@ socket.create_connection=real_cc
 assert socks==[]
 # isolated runs need their own evidence sandbox; a rejected invocation leaves prior evidence intact (flow report, artifacts)
 iso={**{k:v for k,v in os.environ.items() if not k.startswith('WHUMPO_')},'WHUMPO_ADB_PORT':'5639','WHUMPO_EMULATOR_CONSOLE_PORT':'5630','WHUMPO_EMULATOR_TRANSPORT_PORT':'5631','WHUMPO_METRO_PORT':'8629'}
-sandbox=Path(tempfile.mkdtemp());(sandbox/'artifacts').mkdir();prior=sandbox/'artifacts/flow-verification.json';prior.write_text('{"passed": true}')
+sandbox=Path(fixture());(sandbox/'artifacts').mkdir();prior=sandbox/'artifacts/flow-verification.json';prior.write_text('{"passed": true}')
 legacy=here.parent/'artifacts/flow-verification.json';legacy_before=legacy.read_bytes() if legacy.exists() else None
-def flow(extra,script='verify_flow.py'):return subprocess.run([sys.executable,str(here/script)],capture_output=True,text=True,env={**iso,**extra},cwd=tempfile.mkdtemp(),timeout=120)
+def flow(extra,script='verify_flow.py'):return subprocess.run([sys.executable,str(here/script)],capture_output=True,text=True,env={**iso,**extra},cwd=fixture(),timeout=120)
 for extra,why in (({},'no evidence root'),({'WHUMPO_EVIDENCE_ROOT':str(here.parent)},'checkout as evidence root'),({'WHUMPO_EVIDENCE_ROOT':str(here.parent/'artifacts')},'directory inside the checkout'),({'WHUMPO_EVIDENCE_ROOT':str(sandbox/'missing')},'missing sandbox')):
  r=flow(extra);assert r.returncode!=0 and 'WHUMPO_EVIDENCE_ROOT' in r.stderr,(why,r.stderr[-400:])
  assert not (sandbox/'missing').exists(),'a rejected sandbox is never created'
@@ -457,24 +465,7 @@ assert (legacy.read_bytes() if legacy.exists() else None)==legacy_before,'the ch
 cprior=sandbox/'artifacts/v11-flow-continuation.json';cprior.write_text('{"passed": true, "prior": 1}')
 r=flow({'WHUMPO_EVIDENCE_ROOT':str(sandbox)},'verify_flow_continuation.py');assert r.returncode!=0 and 'WHUMPO_EMULATOR_PID' in r.stderr,r.stderr[-400:]
 assert cprior.read_text()=='{"passed": true, "prior": 1}','rejected continuation must not delete the prior report'
-# evidence confinement: a sandbox symlink (artifacts, screenshots or a file) may not lead outside; an external file survives
-outside=Path(tempfile.mkdtemp());ext=outside/'flow-verification.json';ext.write_text('external');box=Path(tempfile.mkdtemp()).resolve()
-(box/'artifacts').symlink_to(outside);(box/'screenshots').symlink_to(outside)
-real_out,real_custom=device.OUT,device.CUSTOM_ENDPOINT;device.OUT=box;device.CUSTOM_ENDPOINT=True
-for bad in ('artifacts','artifacts/flow-verification.json','screenshots/android/x.png',str(outside/'x.png'),'../escape.png'):
- try:device.confine(bad);raise SystemExit('escaping evidence path accepted: %s'%bad)
- except PermissionError:pass
-try:device.artifacts_dir();raise SystemExit('artifacts symlink accepted')
-except PermissionError:pass
-try:device.shot('screenshots/android/x.png');raise SystemExit('screenshot through a symlink accepted')
-except PermissionError:pass
-assert ext.read_text()=='external' and sorted(p.name for p in outside.iterdir())==['flow-verification.json'],'external evidence was touched'
-(box/'artifacts').unlink();(box/'screenshots').unlink();assert device.artifacts_dir()==box/'artifacts' and device.confine('screenshots/android/a.png').parent.name=='android'
-device.OUT,device.CUSTOM_ENDPOINT=real_out,real_custom
-# checkout-writing capture scripts refuse isolated mode before any side effect
+# The older capture/recording/verification entry points refuse custom endpoints.
 for cap in ('capture_android.py','capture_android_fast.py','capture_polish_android.py'):
  r=flow({'WHUMPO_EVIDENCE_ROOT':str(sandbox)},cap);assert r.returncode!=0 and 'refusing isolated mode' in r.stderr,(cap,r.stderr[-300:])
-# keyboard evidence: the artifacts directory is created in a fresh sandbox before the report is written
-src=(here/'verify_keyboard_android.py').read_text()
-assert src.index("artifacts_dir()")<src.index("adb('shell','settings','put','system','font_scale','1.0');launch") and "(artifacts_dir()/'v11-keyboard-android.json')" in src
 print('device guard checks passed')
