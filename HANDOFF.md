@@ -37,6 +37,7 @@ Work only in `<repo root>`. Do not write into FounderAI, Whumpo, Shortform, the 
 | Android console / transport | **5620 / 5621**, serial **localhost:5621** |
 | Other emulator ports | Do not touch 5586, 5587, 5600–5603 or other devices |
 | Metro | **8619**, not 8081 |
+| Isolated qualification run | Optional: `WHUMPO_ADB_PORT`, `WHUMPO_EMULATOR_CONSOLE_PORT`, `WHUMPO_EMULATOR_TRANSPORT_PORT`, `WHUMPO_METRO_PORT`, `WHUMPO_EVIDENCE_ROOT` and the required `WHUMPO_EMULATOR_PID` and `WHUMPO_ADB_PID` (emulator and private `adb -L tcp:<port>` server started for that run) (`device.py` `verify_endpoint()` refuses device access otherwise, including any other listener on the private adb port). The full, continuation and keyboard harnesses confine evidence to the sandbox and publish files atomically. Checkout-writing legacy commands refuse isolated mode. The launcher owns Metro and verifies its listening PID before starting the flow. Defaults above are unchanged. |
 | AVD | Existing `whumpo-client-api36-arm64-local-20261111`, headless/read-only/no snapshots |
 | iOS | Create your own disposable named simulator, record its new UUID, delete it at the end |
 
@@ -176,7 +177,7 @@ Key tokens: canvas `#000000`; surfaces `#303030`/`#212121`; selected `#2A2A2A` w
 
 ## Checks and evidence
 
-Expected current JS checks: **42 tests / 7 suites**, lint and typecheck clean, Expo Doctor **20/20**. **The final full Android verify_flow.py is blocked at UIAutomator idle after the first approval/return to Today.** The separate continuation checks remaining paths; it is not a full-run pass. iOS native tests and the Android keyboard checks are listed in RESULT.md. Native checks and any exception are recorded in `RESULT.md`; do not treat an old log whose filename says “final” as proof. Use the explicitly listed final successful summaries/logs there.
+The JavaScript suite expects 53 tests across 11 suites. See [Final isolated Android qualification](RESULT.md#final-isolated-android-qualification) for the current script hashes, full-flow result, and device settings. Earlier 133-check runs have different hashes. Continuation evidence covers only the path from the one-approval Today state. Historical iOS and standalone Android keyboard checks are listed in `RESULT.md`.
 
 ```sh
 npm test
@@ -186,6 +187,8 @@ npx expo-doctor
 .venv/bin/python scripts/contrast.py
 .venv/bin/python scripts/check_font_metadata.py
 .venv/bin/python scripts/verify_snapshots.py
+.venv/bin/python scripts/test_device_guard.py
+.venv/bin/python scripts/test_evidence.py
 # Needs installed native Android client + Metro/private emulator; clears ONLY this app's data:
 .venv/bin/python scripts/verify_flow.py
 .venv/bin/python scripts/verify_keyboard_android.py
@@ -294,7 +297,7 @@ Old `compare/v*-pass*/` iterations and superseded logs/videos are not runtime de
 
 ## Known gaps and deliberately unfinished ideas
 
-- **Android full E2E is blocked:** UIAutomator cannot idle after returning from grouped Reviews to Today with one decision left. Pixels are static and copy/counts look correct. Ref guards did not fix the full reproduction. `flow-verification.json` is explicitly failed; `v11-flow-continuation.json` records the remaining paths after entering Reviews via its visible header target. Reproduce with verify_flow.py before further work, investigate native accessibility/layout events, and manually check TalkBack. Keep device.py’s fresh-tree guard: a failed dump must not reuse stale XML or be relabeled passing. Do not call the full Android suite passing based on old 127-check logs.
+- **Android full E2E (issue #73).** A cold-boot System UI ANR once stole focus before the first approval. The harness checks the focused dialog against a fresh hierarchy and allows one guarded Wait tap per window token. After seeing an ANR it requires concrete non-ANR focus to recover. The reported post-first-approval idle error remains unreproduced and its cause is undetermined. See [Final isolated Android qualification](RESULT.md#final-isolated-android-qualification) for the current result and exact script hashes.
 
 - **Hardware Shift+Enter on an otherwise single-line input:** RN’s portable key event does not expose modifier flags. Single-line Return, multiline editing/scrolling and the accessible Insert a new line action work. A platform modifier-key adapter was not added.
 - Development clients require local Metro on cold launch. A standalone release build, App Store/device signing, backend/authentication, real publication/payments/notifications, physical file/photo attachment and external support delivery are not implemented.

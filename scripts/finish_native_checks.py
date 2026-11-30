@@ -1,6 +1,8 @@
 """Sequence remaining private-Android checks after the active flow verifier exits."""
 import os,time,json,subprocess,argparse
 from pathlib import Path
+from device import refuse_isolated
+refuse_isolated('finish_native_checks.py')
 ROOT=Path(__file__).resolve().parents[1];os.chdir(ROOT)
 parser=argparse.ArgumentParser();parser.add_argument('--flow-pid',type=int);args=parser.parse_args()
 flow_pid=args.flow_pid

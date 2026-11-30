@@ -1,6 +1,7 @@
 """Record native emulator frames for visible functional icon motion (console, no screencap)."""
 from device import *
 from emulator_console import console
+refuse_isolated('record_motion.py')
 os.chdir(ROOT)
 adb('shell','settings','put','system','font_scale','1.0');time.sleep(2)
 launch('today',restart=True);click('Today',True);time.sleep(.6)

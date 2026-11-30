@@ -3,6 +3,7 @@ from device import *
 from emulator_console import console
 import json
 
+refuse_isolated('verify_motion.py')
 os.chdir(ROOT)
 adb('shell','settings','put','system','font_scale','1.0');launch('today',restart=True);click('Today',True)
 

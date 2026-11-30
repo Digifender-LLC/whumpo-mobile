@@ -2,7 +2,6 @@
 from nav_ui import *
 from PIL import Image
 import json
-os.chdir(ROOT)
 def rect(n):return list(map(int,re.findall(r'\d+',n.get('bounds'))))
 def byid(ns,ident):return next((n for n in ns if n.get('resource-id','').endswith(ident)),None)
 def endpoint(opened,large=False):
@@ -26,6 +25,8 @@ def endpoint(opened,large=False):
  else:assert 'Today' in vals and 'Next · Website draft' in vals
  return {'probe':probe.get('resource-id'),'org':orgbox,'menu':menubox,'card':rect(byid(ns,'approval-main-card'))}
 if __name__=='__main__':
+ verify_endpoint()
+ clear_evidence('artifacts/v11-keyboard-android.json')
  adb('shell','settings','put','system','font_scale','1.0');launch('today',restart=True)
  closed=endpoint(False);click('Ask your Partner, draft only',True);adb('shell','input','text','Review%sthe%sstudio');time.sleep(.6);opened=endpoint(True);shot('screenshots/android/K-01-today-keyboard-open.png')
  back();time.sleep(.5);restored=endpoint(False);assert abs((restored['card'][3]-restored['card'][1])-(closed['card'][3]-closed['card'][1]))<=3,('Card height must restore',closed,restored);shot('screenshots/android/K-02-today-keyboard-closed.png')
@@ -35,6 +36,9 @@ if __name__=='__main__':
  settings();assert find('Help',True) is not None;shot('screenshots/android/K-06-settings-help-button.png');click('Help',True);assert find('Does approval publish my website?',True) is not None
  root_tab()
  ns=nodes();stack=byid(ns,'approval-stack');assert stack is not None
- r=rect(stack);im=Image.open(ROOT/'screenshots/android/K-02-today-keyboard-closed.png');im.crop((r[0]-6,r[1]-6,r[2]+6,r[3]+6)).save(ROOT/'screenshots/android/K-05-rear-card-closeup.png')
+ r=rect(stack)
+ with Image.open(confine('screenshots/android/K-02-today-keyboard-closed.png')) as im:
+  with open_evidence('screenshots/android/K-05-rear-card-closeup.png') as output:
+   im.crop((r[0]-6,r[1]-6,r[2]+6,r[3]+6)).save(output,format='PNG')
  adb('shell','settings','put','system','font_scale','2.0');time.sleep(1);launch('today',restart=True);click('Ask your Partner, draft only',True);adb('shell','input','text','Review%sthis');time.sleep(.5);large=endpoint(True,large=True);shot('screenshots/android/K-07-today-keyboard-large.png');back();swipe();shot('screenshots/android/K-08-rear-card-large.png');adb('shell','settings','put','system','font_scale','1.0');time.sleep(1)
- Path('artifacts/v11-keyboard-android.json').write_text(json.dumps({'passed':True,'closed':closed,'opened':opened,'restored':restored,'large':large},indent=2));print('PASS keyboard endpoints, semantics, header alignment, action bounds, Help path, native captures',flush=True)
+ write_evidence('artifacts/v11-keyboard-android.json',json.dumps({'passed':True,'closed':closed,'opened':opened,'restored':restored,'large':large},indent=2));print('PASS keyboard endpoints, semantics, header alignment, action bounds, Help path, native captures',flush=True)

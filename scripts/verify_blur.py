@@ -2,6 +2,7 @@
 from device import *
 from PIL import Image,ImageChops,ImageStat
 import json,sys
+refuse_isolated('verify_blur.py')
 os.chdir(ROOT)
 if '--analyze-only' not in sys.argv:
  adb('shell','settings','put','system','font_scale','1.0');time.sleep(2)

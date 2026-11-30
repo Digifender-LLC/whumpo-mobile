@@ -1,6 +1,7 @@
 """Targeted native regressions after moving the edge target and isolating menu touches."""
 from nav_ui import *
 import json
+refuse_isolated('verify_sidebar_v9.py')
 os.chdir(ROOT);results=[]
 adb('shell','settings','put','system','font_scale','1.0');launch('today',restart=True)
 for page in ['Today','Partner','More']:

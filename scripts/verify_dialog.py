@@ -1,6 +1,7 @@
 """Actual Android native-dialog isolation, Cancel and platform-back behavior."""
 from nav_ui import *
 import json
+refuse_isolated('verify_dialog.py')
 launch('today',restart=True);click('Reviews, 2 approvals',True);click('Website introduction',True)
 checks=[]
 for method in ['Cancel','Back']:

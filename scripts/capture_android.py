@@ -1,5 +1,6 @@
 """Native Android main and second-level capture pass, using only the private emulator."""
 from nav_ui import *
+refuse_isolated(__file__) # before any other import or side effect
 from PIL import Image
 import shutil,sys
 os.chdir(ROOT);number=sys.argv[1]

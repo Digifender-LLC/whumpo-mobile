@@ -1,5 +1,6 @@
 """Full native frame pass; deep links choose existing routes, never fabricate pixels/state."""
 from nav_ui import *
+refuse_isolated(__file__) # before any other import or side effect
 from PIL import Image
 import sys,shutil
 os.chdir(ROOT);number=sys.argv[1]

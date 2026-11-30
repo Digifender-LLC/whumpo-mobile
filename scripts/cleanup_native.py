@@ -1,36 +1,45 @@
 """Dispose only this preview's private devices/services and its own build caches."""
 from pathlib import Path
 import subprocess,os,signal,json,shutil,plistlib,time,socket
-ROOT=Path(__file__).resolve().parents[1];os.chdir(ROOT);report={'project':str(ROOT),'actions':[]}
+ROOT=Path(__file__).resolve().parents[1]
 def record(s):report['actions'].append(s);print(s,flush=True)
-def run(a,check=True):return subprocess.run(a,check=check,text=True,stdout=subprocess.PIPE,stderr=subprocess.STDOUT).stdout
+def run(a,check=True,env=None):return subprocess.run(a,check=check,text=True,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,env=env).stdout
+import sys
+sys.path.insert(0,str(ROOT/'scripts'))
+import device
+# This command applies the checkout's legacy v11 settings and deletes the legacy simulator record, so it is restricted to the legacy
+# endpoint. An isolated run is refused before any side effect; it has no run-local settings or ownership records to act on.
+if device.CUSTOM_ENDPOINT:raise SystemExit('cleanup_native.py is legacy-only (default 5619/5620/5621/8619); refusing an isolated endpoint. Stop the isolated emulator and adb server by the pids this run started.')
+os.chdir(ROOT);report={'project':str(ROOT),'actions':[]}
 # Native provenance must be finalized before removing installed applications/builds.
 assert json.loads((ROOT/'artifacts/v11-native-provenance.json').read_text())['native_only']
-adb=str(Path.home()/'Library/Android/sdk/platform-tools/adb')
-run([adb,'-P','5619','connect','localhost:5621'])
+from device import ADB_PORT,CONSOLE_PORT,TRANSPORT_PORT,METRO_PORT
+# One validated endpoint for the whole cleanup: every adb call goes through the pinned command builder, re-proved before each call.
+def dev(*args):
+ device.reconnect() # legacy only: starts the private daemon explicitly before connecting, so recovery works after the daemon stopped
+ return run(device.adb_argv(*args),env=device.adb_env())
+device.verify_endpoint()
 restore=[['wm','size','reset'],['wm','density','reset']]
 for key,scope in [('font_scale','system'),('animator_duration_scale','global'),('transition_animation_scale','global')]:
  value=(ROOT/'artifacts'/f'v11-initial-{key}.txt').read_text().strip()
  restore.append(['settings','delete',scope,key] if value=='null' else ['settings','put',scope,key,value])
 for args in restore:
- run([adb,'-P','5619','connect','localhost:5621'])
- run([adb,'-P','5619','-s','localhost:5621','shell',*args])
-report['android_restored']=run([adb,'-P','5619','-s','localhost:5621','shell','wm','size'])+run([adb,'-P','5619','-s','localhost:5621','shell','wm','density'])
+ dev('shell',*args)
+report['android_restored']=dev('shell','wm','size')+dev('shell','wm','density')
 report['android_settings_restored']={}
 for key,scope in [('font_scale','system'),('animator_duration_scale','global'),('transition_animation_scale','global')]:
- actual=run([adb,'-P','5619','-s','localhost:5621','shell','settings','get',scope,key]).strip()
+ actual=dev('shell','settings','get',scope,key).strip()
  expected=(ROOT/'artifacts'/f'v11-initial-{key}.txt').read_text().strip()
  assert actual==expected,(key,actual,expected)
  report['android_settings_restored'][key]=actual
 record('Reset wm size/density and verified prior read-only AVD font/animation values')
-run([adb,'-P','5619','-s','localhost:5621','uninstall','com.whumpo.expomock'])
-import sys
-sys.path.insert(0,str(ROOT/'scripts'))
+dev('uninstall','com.whumpo.expomock')
 from emulator_console import console
 try:console('kill')
 except (ConnectionResetError,BrokenPipeError):pass
-record('Stopped own read-only emulator on console5620')
-run([adb,'-P','5619','kill-server']);record('Stopped private adb5619')
+record('Stopped own read-only emulator on console%d'%CONSOLE_PORT)
+device.verify_adb_listener() # the listener must still be an adb server after the console kill
+run(device.adb_argv('kill-server',serial=False),env=device.adb_env());record('Stopped private adb%d'%ADB_PORT)
 uuid=(ROOT/'artifacts/ios-device.txt').read_text().strip()
 run(['xcrun','simctl','shutdown',uuid],False);run(['xcrun','simctl','delete',uuid]);record('Shut down and deleted own disposable iOS simulator '+uuid)
 # Only project-scoped Gradle daemons and exact project Watchman root.
@@ -60,7 +69,7 @@ for rel in paths:
 # No calls to the shared adb server, other emulator consoles, or global SDK caches.
 time.sleep(2)
 ports={}
-for port in [5619,5620,5621,8619]:
+for port in [ADB_PORT,CONSOLE_PORT,TRANSPORT_PORT,METRO_PORT]:
  s=socket.socket();s.settimeout(.5);ports[str(port)]=s.connect_ex(('127.0.0.1',port))!=0;s.close()
 assert all(ports.values()),ports
 report['ports_closed']=ports

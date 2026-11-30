@@ -3,6 +3,7 @@ from device import *
 from PIL import Image
 import hashlib,json
 import sys
+refuse_isolated('finalize_evidence.py')
 os.chdir(ROOT)
 def sha(p):return hashlib.sha256(Path(p).read_bytes()).hexdigest()
 for tag in ['polish','large']:

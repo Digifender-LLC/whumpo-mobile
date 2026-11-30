@@ -5,6 +5,7 @@ ROOT=Path(__file__).resolve().parents[1];platform=sys.argv[1];out=ROOT/'screensh
 pages=['settings','reviews','approval-detail','website','activity','account','partner','about','pinned-tab','approval-confirmation']
 if platform=='android':
  from nav_ui import *
+ refuse_isolated('capture_large.py')
  adb('shell','settings','put','system','font_scale','2.0');launch('today',restart=True)
  for i,page in enumerate(pages,1):warm_link(page);time.sleep(1);shot(str(out/f'A-{i:02d}-{page}-large.png'))
  adb('shell','settings','put','system','font_scale','1.0');launch('today',restart=True)

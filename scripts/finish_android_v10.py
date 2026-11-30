@@ -1,6 +1,8 @@
 """Serial private-device verification and second capture iteration."""
 from pathlib import Path
 import subprocess,time
+from device import refuse_isolated
+refuse_isolated('finish_android_v10.py')
 root=Path(__file__).resolve().parents[1]
 while not (root/'artifacts/v10-alignment-ready.json').exists():time.sleep(1)
 for script,args,label in [('verify_dialog.py',[],'native-dialog'),('verify_layout.py',[],'layout'),('verify_blur.py',[],'blur'),('verify_motion.py',[],'motion'),('capture_android.py',['2'],'capture-pass2'),('capture_polish_android.py',['2'],'polish-pass2'),('capture_large.py',['android'],'large')]:
