@@ -1,7 +1,9 @@
 from pathlib import Path
 import socket
+import device
 def console(command):
- s=socket.create_connection(('127.0.0.1',5620),timeout=3)
+ device.verify_endpoint() # same validated endpoint as adb: default 5620, or an isolated console proven to belong to this run's emulator
+ s=socket.create_connection(('127.0.0.1',device.CONSOLE_PORT),timeout=3)
  def rd():
   s.settimeout(2);b=b''
   try:

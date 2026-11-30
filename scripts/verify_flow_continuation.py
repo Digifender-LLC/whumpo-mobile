@@ -2,11 +2,14 @@
 Not a replacement or passing claim for the full verify_flow.py run.
 Start from Today after the first approval in that failed run.
 It never clears app data and never touches artifacts/flow-verification.json (the full-flow report);
-it writes only artifacts/v11-flow-continuation.json.
+it writes only <evidence root>/artifacts/v11-flow-continuation.json, where the evidence root is WHUMPO_EVIDENCE_ROOT
+(default: the checkout), the same root as its captures; a custom-root run never touches the checkout's report.
 """
 from pathlib import Path
-import json,os
+import json,os,sys
 root=Path(__file__).resolve().parents[1]
+sys.path.insert(0,str(root/'scripts'))
+from device import OUT,verify_endpoint,confine # evidence root shared with the captures and the full-flow script
 FULL_REPORT="(ARTIFACTS/'flow-verification.json')"
 FINAL_STEP=FULL_REPORT+".write_text(json.dumps({'passed':True,'checks':log},indent=2));print('PASS',len(log),'checks',flush=True)"
 RESUME_AT="click('Review 1 decision',True);"
@@ -32,10 +35,13 @@ def write_report_atomically(path,report):
  tmp=path.with_name(path.name+'.tmp')
  tmp.write_text(json.dumps(report,indent=2));os.replace(tmp,path)
 def main():
- report=root/'artifacts/v11-flow-continuation.json'
- # Invalidate any earlier continuation pass FIRST: before the source is read or split and before any screenshot or device action.
+ # Ownership of an isolated endpoint and its sandbox is proven BEFORE any evidence is created or deleted, so a rejected invocation
+ # leaves earlier reports intact.
+ verify_endpoint()
+ adir=confine(OUT/'artifacts');adir.mkdir(parents=True,exist_ok=True) # confined: an artifacts symlink may not lead outside the sandbox
+ report=adir/'v11-flow-continuation.json'
+ # Invalidate any earlier continuation pass next: before the source is read or split and before any screenshot or device action.
  # A pass exists only if the complete scoped report is written, as the very last operation, after every check succeeded.
- (root/'artifacts').mkdir(exist_ok=True)
  report.unlink(missing_ok=True)
  source=(root/'scripts/verify_flow.py').read_text()
  prefix,tail=split_source(source)

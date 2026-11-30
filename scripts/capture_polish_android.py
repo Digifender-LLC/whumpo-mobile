@@ -1,5 +1,6 @@
 """Actual native UI states for all v10 P0 regressions; private adb only."""
 from nav_ui import *
+refuse_isolated(__file__) # before any other import or side effect
 from verify_send_raster import measure
 import json,shutil,sys
 os.chdir(ROOT);number=sys.argv[1]

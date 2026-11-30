@@ -1,8 +1,9 @@
 """End-to-end v11 checks, installed native app and the private adb server only."""
 from nav_ui import *
 import json
-os.chdir(ROOT);log=[]
-ARTIFACTS=ROOT/'artifacts';ARTIFACTS.mkdir(exist_ok=True)
+verify_endpoint() # an isolated run proves endpoint ownership and its evidence sandbox before any evidence is created, deleted or overwritten
+os.chdir(OUT);log=[]
+ARTIFACTS=artifacts_dir()
 SETTLE_SECONDS=30
 def settled(ready,what):
  """Poll fresh UIAutomator trees until the observed UI state is reached; a timeout is still a failure."""
@@ -44,7 +45,7 @@ check('Create draft in Partner',absent=['Pinned tab, Work'])
 ns=nodes();assert not any(n.get('content-desc') in ['Today','Partner','More'] and n.get('clickable')=='true' for n in ns),'Keyboard must hide all tab controls'
 shot('screenshots/android/P-01-typing-send-button.png')
 from verify_send_raster import measure
-r=measure(ROOT/'screenshots/android/P-01-typing-send-button.png','android');assert r['passed'];log.append('Actual gold send face circular40dp, equal width/height, fitted radius half diameter')
+r=measure(OUT/'screenshots/android/P-01-typing-send-button.png','android');assert r['passed'];log.append('Actual gold send face circular40dp, equal width/height, fitted radius half diameter')
 n=find('Create draft in Partner',True);bounds=list(map(int,re.findall(r'\d+',n.get('bounds'))));assert abs((bounds[2]-bounds[0])-(bounds[3]-bounds[1]))<=2;assert (bounds[2]-bounds[0])/(1080/411.4285714)>=47.8;log.append('Send touch target square48dp')
 click('Switch organization, Studio North',True);check('Conversations and approvals stay with their organization.');click('Close dialog',True);endpoint(False);log.append('Compact organization chip opens the same switcher and restores the full header')
 click('Ask your Partner, draft only',True);adb('shell','input','keyevent','66');check('Draft · not sent','More');log.append('Single-line hardware Return saves a local draft only');root_tab();
